@@ -1,0 +1,26 @@
+[project]
+name = "ai_proctor_backend"
+version = "0.1.0"
+description = "Flask-based backend for the AI proctoring system"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "flask>=3.0",
+    "flask-cors>=4.0",
+    "python-dotenv>=1.0",
+    "opencv-python>=4.10",
+    "torch>=2.4",
+    "pydantic>=2.8",
+    "ultralytics>=8.2",
+    "dlib>=19.24",
+    "webrtcvad>=2.0",
+    "librosa>=0.10",
+    "sqlalchemy>=2.0"
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3",
+    "black>=24.8",
+    "ruff>=0.6"
+]
