@@ -22,3 +22,4 @@ The app will run on `http://localhost:3000` by default.
 
 Set `NEXT_PUBLIC_API_BASE` if your backend is not running on `http://localhost:5000`.
 
+

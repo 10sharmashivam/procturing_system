@@ -2,13 +2,24 @@
 from __future__ import annotations
 
 import io
-from typing import Any
+import re
+from typing import Any, Optional
 
 import numpy as np
-import torch
 from PIL import Image
-from torchvision import models, transforms
-from transformers import pipeline
+
+try:
+    import torch
+    from torchvision import models, transforms
+except ImportError:
+    torch = None
+    models = None
+    transforms = None
+
+try:
+    from transformers import pipeline
+except ImportError:
+    pipeline = None
 
 try:
     import easyocr
@@ -23,6 +34,8 @@ _ocr_reader: Any = None
 
 def get_image_model():
     """Load ResNet50 for image feature extraction."""
+    if torch is None or models is None or transforms is None:
+        raise ImportError("PyTorch and torchvision are required. Install with: pip install torch torchvision")
     global _image_model
     if _image_model is None:
         model = models.resnet50(weights=models.ResNet50_Weights.IMAGENET1K_V2)
@@ -33,12 +46,14 @@ def get_image_model():
 
 def get_sentiment_pipeline():
     """Load sentiment analysis pipeline."""
+    if pipeline is None:
+        raise ImportError("Transformers library is required. Install with: pip install transformers")
     global _sentiment_pipeline
     if _sentiment_pipeline is None:
         _sentiment_pipeline = pipeline(
             "sentiment-analysis",
             model="cardiffnlp/twitter-roberta-base-sentiment-latest",
-            device=0 if torch.cuda.is_available() else -1,
+            device=0 if torch and torch.cuda.is_available() else -1,
         )
     return _sentiment_pipeline
 
@@ -53,6 +68,8 @@ def get_ocr_reader():
 
 def extract_image_features(image_bytes: bytes) -> np.ndarray:
     """Extract features from image using ResNet50."""
+    if transforms is None:
+        raise ImportError("torchvision is required for image feature extraction")
     model = get_image_model()
     transform = transforms.Compose(
         [
@@ -120,27 +137,44 @@ def infer_image_sentiment(image_features: np.ndarray) -> dict[str, Any]:
 
 
 def combine_sentiments(image_sent: dict, text_sent: dict) -> dict[str, Any]:
-    """Combine image and text sentiments."""
+    """Combine image and text sentiments with improved weighting."""
     image_label = image_sent["label"]
     text_label = text_sent["label"]
-    image_score = image_sent["score"]
-    text_score = text_sent["score"]
+    image_score = image_sent.get("score", 0.5)
+    text_score = text_sent.get("score", 0.5)
 
-    label_weights = {"POSITIVE": 1, "NEUTRAL": 0, "NEGATIVE": -1}
-    combined_score = (label_weights[image_label] * image_score + label_weights[text_label] * text_score) / 2.0
+    # Weight text sentiment more heavily (70%) since it's more reliable for financial news
+    # Image sentiment gets 30% weight
+    text_weight = 0.7
+    image_weight = 0.3
 
-    if combined_score > 0.2:
+    # Convert labels to numeric scores
+    label_to_score = {"POSITIVE": 1.0, "NEUTRAL": 0.0, "NEGATIVE": -1.0}
+    
+    image_numeric = label_to_score.get(image_label, 0.0) * image_score
+    text_numeric = label_to_score.get(text_label, 0.0) * text_score
+
+    # Weighted combination
+    combined_numeric = (text_numeric * text_weight) + (image_numeric * image_weight)
+    
+    # Determine final label with more nuanced thresholds
+    if combined_numeric > 0.15:  # Lower threshold for positive
         final_label = "POSITIVE"
-    elif combined_score < -0.2:
+        final_score = min(0.95, 0.5 + abs(combined_numeric) * 0.5)
+    elif combined_numeric < -0.15:  # Lower threshold for negative
         final_label = "NEGATIVE"
+        final_score = min(0.95, 0.5 + abs(combined_numeric) * 0.5)
     else:
         final_label = "NEUTRAL"
+        # Even neutral can have confidence based on how close to neutral it is
+        final_score = 0.5 + (0.1 * (1 - abs(combined_numeric)))
 
     return {
         "label": final_label,
-        "score": abs(combined_score),
+        "score": final_score,
         "image_sentiment": image_label,
         "text_sentiment": text_label,
+        "combined_numeric": combined_numeric,
     }
 
 
@@ -159,4 +193,120 @@ def predict_price_change(sentiment_score: float, current_price: float, horizon_h
         "price_change_percent": round(price_change_percent, 2),
         "confidence": round(confidence, 2),
     }
+
+
+# Asset detection mappings
+COMPANY_TO_SYMBOL = {
+    "apple": "AAPL",
+    "tesla": "TSLA",
+    "microsoft": "MSFT",
+    "google": "GOOGL",
+    "amazon": "AMZN",
+    "meta": "META",
+    "facebook": "META",
+    "nvidia": "NVDA",
+    "netflix": "NFLX",
+    "jpmorgan": "JPM",
+    "bank of america": "BAC",
+    "goldman sachs": "GS",
+    "bitcoin": "BTC-USD",
+    "ethereum": "ETH-USD",
+    "btc": "BTC-USD",
+    "eth": "ETH-USD",
+    "crypto": "BTC-USD",  # default fallback
+    # Indian market indices
+    "nifty": "NIFTY-50",
+    "nifty 50": "NIFTY-50",
+    "sensex": "SENSEX",
+    "bse": "SENSEX",
+    "nse": "NIFTY-50",
+}
+
+CRYPTO_KEYWORDS = ["bitcoin", "btc", "ethereum", "eth", "crypto", "cryptocurrency", "blockchain"]
+
+INDIAN_MARKET_KEYWORDS = [
+    "nifty", "sensex", "bse", "nse", "indian market", "indian equity", 
+    "indian stock", "dalal street", "mumbai market", "bombay stock"
+]
+
+
+def detect_asset_from_text(text: str) -> Optional[str]:
+    """Automatically detect asset symbol from text using pattern matching and keyword lookup."""
+    if not text:
+        return None
+
+    text_lower = text.lower()
+
+    # 1. Look for explicit stock symbols (1-5 uppercase letters, possibly with dash)
+    stock_pattern = r'\b([A-Z]{1,5}(?:-[A-Z]+)?)\b'
+    matches = re.findall(stock_pattern, text)
+    # Common abbreviations to exclude
+    excluded_abbrevs = {
+        "USD", "EUR", "GBP", "INR", "API", "CEO", "CFO", "AI", "ML", 
+        "GDP", "RBI", "MPC", "FII", "DII", "IPO", "ETF", "NSE", "BSE"
+    }
+    for match in matches:
+        # Filter out common non-stock words
+        if match not in excluded_abbrevs:
+            # Check if it looks like a stock symbol
+            if len(match) <= 5 or "-" in match:
+                return match.upper()
+
+    # 2. Look for company names in text
+    for company, symbol in COMPANY_TO_SYMBOL.items():
+        if company in text_lower:
+            return symbol
+
+    # 3. Look for Indian market indices
+    for keyword in INDIAN_MARKET_KEYWORDS:
+        if keyword in text_lower:
+            if "nifty" in text_lower:
+                return "NIFTY-50"
+            elif "sensex" in text_lower or "bse" in text_lower:
+                return "SENSEX"
+            else:
+                return "NIFTY-50"  # default Indian market
+
+    # 4. Look for crypto keywords
+    for keyword in CRYPTO_KEYWORDS:
+        if keyword in text_lower:
+            # Try to find specific crypto
+            if "bitcoin" in text_lower or "btc" in text_lower:
+                return "BTC-USD"
+            elif "ethereum" in text_lower or "eth" in text_lower:
+                return "ETH-USD"
+            else:
+                return "BTC-USD"  # default crypto
+
+    # 5. Look for Indian market context (GDP, RBI, market reactions)
+    indian_context_keywords = ["gdp", "rbi", "mpc", "indian market", "stock market", "equity market"]
+    if any(keyword in text_lower for keyword in indian_context_keywords):
+        # Check if it's specifically about Indian markets
+        if any(ind_term in text_lower for ind_term in ["india", "indian", "mumbai", "bombay", "dalal"]):
+            # Prefer Nifty if mentioned, otherwise Sensex, otherwise default to Nifty
+            if "nifty" in text_lower:
+                return "NIFTY-50"
+            elif "sensex" in text_lower:
+                return "SENSEX"
+            else:
+                return "NIFTY-50"  # Default for Indian market articles
+
+    # 6. Look for common financial terms that might indicate a stock
+    financial_terms = ["stock", "shares", "equity", "trading", "market", "price", "earnings"]
+    if any(term in text_lower for term in financial_terms):
+        # Try to extract company name before these terms
+        for term in financial_terms:
+            idx = text_lower.find(term)
+            if idx > 0:
+                # Look for capitalized words before the term (likely company name)
+                before_text = text[:idx]
+                words = re.findall(r'\b([A-Z][a-z]+)\b', before_text)
+                if words:
+                    # Check if any word matches a known company
+                    for word in words[-3:]:  # Check last 3 capitalized words
+                        if word.lower() in COMPANY_TO_SYMBOL:
+                            return COMPANY_TO_SYMBOL[word.lower()]
+
+    return None
+
 

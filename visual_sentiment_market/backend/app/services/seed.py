@@ -26,3 +26,4 @@ def ensure_seed_data() -> None:
     finally:
         session.close()
 
+

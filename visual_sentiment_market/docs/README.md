@@ -37,3 +37,4 @@ The Visual Sentiment Analysis for Market Prediction system combines:
 - **ML Models**: Pre-trained models loaded on-demand
 - **Database**: SQLite with seeded demo data
 
+

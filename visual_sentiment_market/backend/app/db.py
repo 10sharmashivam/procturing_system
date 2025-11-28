@@ -47,3 +47,4 @@ def remove_session(exception: Exception | None = None) -> None:
     if _SessionFactory:
         _SessionFactory.remove()
 
+

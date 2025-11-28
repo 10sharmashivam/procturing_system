@@ -1,6 +1,6 @@
 import type { Asset, DashboardStats, MarketPrediction, SentimentAnalysis } from '../types/market';
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:5000';
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:5500';
 
 async function fetchAPI<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${endpoint}`, {
@@ -71,3 +71,48 @@ export async function analyzeImage(
   return response.json();
 }
 
+export async function analyzeUrl(
+  url: string,
+  symbol?: string
+): Promise<{
+  analysis_id: number;
+  article_title: string;
+  detected_asset: string;
+  asset_name: string;
+  asset_type?: string;
+  source_url?: string;
+  text_preview: string | null;
+  full_text_length: number;
+  sentiment_analysis: {
+    image_sentiment: { label: string; score: number };
+    text_sentiment: { label: string; score: number };
+    combined_sentiment: { label: string; score: number };
+    confidence: number;
+    summary: string;
+  };
+  market_impact: {
+    impact_level: string;
+    impact_description: string;
+    time_horizon: string;
+    positive_indicators_count: number;
+    negative_indicators_count: number;
+    sentiment_score: number;
+  };
+  key_insights: string[];
+  analysis_timestamp?: string;
+}> {
+  const response = await fetch(`${API_BASE}/api/analyze-url`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ url, symbol: symbol || '' }),
+  });
+
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ error: response.statusText }));
+    throw new Error(error.error || `API error: ${response.statusText}`);
+  }
+
+  return response.json();
+}

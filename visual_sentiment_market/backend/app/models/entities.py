@@ -41,7 +41,7 @@ class SentimentAnalysis(Base):
     text_sentiment: Mapped[str] = mapped_column(String(20))
     combined_sentiment: Mapped[str] = mapped_column(String(20))
     confidence: Mapped[float] = mapped_column(Float, default=0.0)
-    metadata: Mapped[Optional[str]] = mapped_column(Text)
+    extra_metadata: Mapped[Optional[str]] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     asset: Mapped[Asset] = relationship(back_populates="analyses")

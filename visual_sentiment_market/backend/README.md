@@ -29,3 +29,4 @@ flask --app app.main run --debug
 - `GET /api/assets/<id>/predictions` - Get predictions for an asset
 - `POST /api/predict` - Create a market prediction
 
+

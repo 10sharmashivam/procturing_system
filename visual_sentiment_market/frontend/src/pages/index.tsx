@@ -38,7 +38,7 @@ export default function Home() {
 
       <header className={styles.header}>
         <h1>Market Sentiment Analyzer</h1>
-        <p>AI-powered visual sentiment analysis for market prediction</p>
+        <p>Upload any financial article or image - automatically detects stocks/crypto and analyzes sentiment</p>
       </header>
 
       <main className={styles.main}>

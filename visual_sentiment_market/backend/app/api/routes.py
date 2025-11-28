@@ -2,17 +2,26 @@
 from __future__ import annotations
 
 from flask import Blueprint, abort, jsonify, request
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from ..db import get_session
 from ..models.entities import Asset, SentimentAnalysis, MarketPrediction
 from ..services.ml_services import (
-    analyze_sentiment,
     combine_sentiments,
+    detect_asset_from_text,
     extract_image_features,
     extract_text_from_image,
     infer_image_sentiment,
     predict_price_change,
+)
+from ..services.sentiment_analyzer import analyze_sentiment_hybrid, enhance_sentiment_with_context
+from ..services.url_extractor import fetch_article_from_url
+from ..services.advanced_analysis import (
+    analyze_market_impact,
+    calculate_confidence_score,
+    extract_key_insights,
+    generate_sentiment_summary,
+    detect_asset_priority,
 )
 
 api_bp = Blueprint("api", __name__)
@@ -25,7 +34,7 @@ def analyze_image():
         return jsonify({"error": "No image file provided"}), 400
 
     image_file = request.files["image"]
-    asset_symbol = request.form.get("symbol", "UNKNOWN")
+    asset_symbol = request.form.get("symbol", "").strip()
     source_url = request.form.get("source_url", "")
 
     image_bytes = image_file.read()
@@ -33,6 +42,26 @@ def analyze_image():
     # Extract features and text
     image_features = extract_image_features(image_bytes)
     extracted_text = extract_text_from_image(image_bytes)
+
+    # Auto-detect asset symbol from text if not provided
+    if not asset_symbol and extracted_text:
+        detected_symbol = detect_asset_from_text(extracted_text)
+        if detected_symbol:
+            asset_symbol = detected_symbol
+
+    # Fallback to generic symbol if still not found
+    if not asset_symbol:
+        asset_symbol = "MARKET-GENERAL"
+        asset_name = "General Market"
+        asset_type = "stock"
+    else:
+        # Determine asset type
+        if "-USD" in asset_symbol.upper() or asset_symbol.upper() in ["BTC", "ETH"]:
+            asset_type = "crypto"
+            asset_name = asset_symbol.replace("-USD", "").upper()
+        else:
+            asset_type = "stock"
+            asset_name = asset_symbol
 
     # Analyze sentiments
     image_sent = infer_image_sentiment(image_features)
@@ -44,7 +73,7 @@ def analyze_image():
     try:
         asset = session.scalar(select(Asset).where(Asset.symbol == asset_symbol))
         if not asset:
-            asset = Asset(symbol=asset_symbol, name=asset_symbol, asset_type="stock")
+            asset = Asset(symbol=asset_symbol, name=asset_name, asset_type=asset_type)
             session.add(asset)
             session.commit()
 
@@ -64,6 +93,8 @@ def analyze_image():
         return jsonify(
             {
                 "analysis_id": analysis.id,
+                "detected_asset": asset_symbol,
+                "asset_name": asset.name,
                 "extracted_text": extracted_text,
                 "image_sentiment": image_sent["label"],
                 "text_sentiment": text_sent["label"],
@@ -73,6 +104,167 @@ def analyze_image():
         )
     finally:
         session.close()
+
+
+@api_bp.post("/analyze-url")
+def analyze_url():
+    """Analyze article from URL for sentiment."""
+    data = request.json or {}
+    url = data.get("url", "").strip()
+    asset_symbol = data.get("symbol", "").strip()
+
+    if not url:
+        return jsonify({"error": "URL is required"}), 400
+
+    try:
+        # Fetch article content from URL
+        article_data = fetch_article_from_url(url)
+        extracted_text = article_data["text"]
+        article_title = article_data["title"]
+        image_bytes = article_data.get("image_bytes")
+
+        # Auto-detect asset symbol from text if not provided (with priority)
+        if not asset_symbol and extracted_text:
+            detected_symbol = detect_asset_priority(extracted_text)
+            if detected_symbol:
+                asset_symbol = detected_symbol
+
+        # Fallback to generic symbol if still not found
+        if not asset_symbol:
+            asset_symbol = "MARKET-GENERAL"
+            asset_name = "General Market"
+            asset_type = "stock"
+        else:
+            # Determine asset type
+            if "-USD" in asset_symbol.upper() or asset_symbol.upper() in ["BTC", "ETH"]:
+                asset_type = "crypto"
+                asset_name = asset_symbol.replace("-USD", "").upper()
+            elif asset_symbol in ["NIFTY-50", "SENSEX"]:
+                asset_type = "index"
+                asset_name = asset_symbol
+            else:
+                asset_type = "stock"
+                asset_name = asset_symbol
+
+        # Analyze text sentiment using hybrid approach
+        if extracted_text:
+            text_sent = analyze_sentiment_hybrid(extracted_text)
+            # Enhance with context
+            text_sent = enhance_sentiment_with_context(extracted_text, text_sent)
+        else:
+            text_sent = {"label": "NEUTRAL", "score": 0.5}
+
+        # Analyze image if available
+        # For articles, image sentiment should align more with text (images are usually illustrations)
+        image_sent = {"label": "NEUTRAL", "score": 0.5}
+        if image_bytes:
+            try:
+                image_features = extract_image_features(image_bytes)
+                image_sent = infer_image_sentiment(image_features)
+            except Exception:
+                # If image processing fails, align with text sentiment (articles use illustrative images)
+                if extracted_text:
+                    image_sent = {
+                        "label": text_sent["label"],
+                        "score": text_sent["score"] * 0.8,  # Slightly lower confidence for inferred
+                    }
+                pass
+        else:
+            # No image available, align with text sentiment for articles
+            if extracted_text:
+                image_sent = {
+                    "label": text_sent["label"],
+                    "score": text_sent["score"] * 0.7,  # Lower confidence when no image
+                }
+
+        combined = combine_sentiments(image_sent, text_sent)
+
+        # Advanced analysis - use combined_numeric if available, otherwise convert
+        if "combined_numeric" in combined:
+            sentiment_score = combined["combined_numeric"]  # Already in -1 to 1 scale
+        else:
+            # Fallback conversion
+            if combined["label"] == "POSITIVE":
+                sentiment_score = (combined["score"] - 0.5) * 2  # Convert 0.5-1.0 to 0.0-1.0
+            elif combined["label"] == "NEGATIVE":
+                sentiment_score = -((combined["score"] - 0.5) * 2)  # Convert to negative
+            else:
+                sentiment_score = 0.0
+
+        # Calculate proper confidence
+        confidence = calculate_confidence_score(extracted_text, sentiment_score, bool(asset_symbol))
+
+        # Extract key insights
+        key_insights = extract_key_insights(extracted_text, max_insights=5)
+
+        # Analyze market impact
+        market_impact = analyze_market_impact(extracted_text, sentiment_score)
+
+        # Generate summary
+        sentiment_summary = generate_sentiment_summary(
+            text_sent["label"], image_sent["label"], combined["label"], confidence
+        )
+
+        # Get or create asset
+        session = get_session()
+        try:
+            asset = session.scalar(select(Asset).where(Asset.symbol == asset_symbol))
+            if not asset:
+                asset = Asset(symbol=asset_symbol, name=asset_name, asset_type=asset_type)
+                session.add(asset)
+                session.commit()
+
+            # Save analysis
+            analysis = SentimentAnalysis(
+                asset_id=asset.id,
+                source_url=url,
+                extracted_text=extracted_text[:5000] if extracted_text else None,  # Limit text length
+                image_sentiment=image_sent["label"].lower(),
+                text_sentiment=text_sent["label"].lower(),
+                combined_sentiment=combined["label"].lower(),
+                confidence=confidence,
+            )
+            session.add(analysis)
+            session.commit()
+
+            return jsonify(
+                {
+                    "analysis_id": analysis.id,
+                    "article_title": article_title,
+                    "detected_asset": asset_symbol,
+                    "asset_name": asset.name,
+                    "asset_type": asset_type,
+                    "source_url": url,
+                    "text_preview": extracted_text[:500] if extracted_text else None,
+                    "full_text_length": len(extracted_text) if extracted_text else 0,
+                    "sentiment_analysis": {
+                        "image_sentiment": {
+                            "label": image_sent["label"],
+                            "score": image_sent.get("score", 0.5),
+                        },
+                        "text_sentiment": {
+                            "label": text_sent["label"],
+                            "score": text_sent.get("score", 0.5),
+                        },
+                        "combined_sentiment": {
+                            "label": combined["label"],
+                            "score": sentiment_score,
+                        },
+                        "confidence": confidence,
+                        "summary": sentiment_summary,
+                    },
+                    "market_impact": market_impact,
+                    "key_insights": key_insights,
+                    "analysis_timestamp": analysis.created_at.isoformat(),
+                }
+            )
+        finally:
+            session.close()
+
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return jsonify({"error": f"Analysis failed: {str(e)}"}), 500
 
 
 @api_bp.get("/assets")
@@ -223,9 +415,9 @@ def get_dashboard_stats():
     """Get dashboard statistics."""
     session = get_session()
     try:
-        total_assets = session.scalar(select(Asset).count()) or 0
-        total_analyses = session.scalar(select(SentimentAnalysis).count()) or 0
-        total_predictions = session.scalar(select(MarketPrediction).count()) or 0
+        total_assets = session.scalar(select(func.count(Asset.id))) or 0
+        total_analyses = session.scalar(select(func.count(SentimentAnalysis.id))) or 0
+        total_predictions = session.scalar(select(func.count(MarketPrediction.id))) or 0
 
         recent_analyses = (
             session.scalars(
@@ -254,4 +446,5 @@ def get_dashboard_stats():
         )
     finally:
         session.close()
+
 

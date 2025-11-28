@@ -84,3 +84,4 @@ Traditional market analysis relies heavily on numerical data and text-based news
 
 This project demonstrates the practical application of multi-modal AI in financial markets, showcasing how modern deep learning models can extract actionable insights from unstructured visual and textual data. By combining open-source computer vision and NLP models, the system provides a cost-effective solution for sentiment-driven market analysis.
 
+
