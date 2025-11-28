@@ -21,6 +21,7 @@
 │  ┌──────────────────────────────────────────────────────────┐   │
 │  │  Flask REST API (Python)                                 │   │
 │  │  - /api/analyze (POST) - Image analysis                  │   │
+│  │  - /api/analyze-url (POST) - URL-based analysis          │   │
 │  │  - /api/assets (GET) - Asset listing                     │   │
 │  │  - /api/dashboard (GET) - Statistics                      │   │
 │  │  - /api/predict (POST) - Price prediction                │   │
@@ -40,14 +41,23 @@
 ## Multi-Modal Analysis Pipeline
 
 ```
-                    ┌─────────────┐
-                    │ Image Input │
-                    │  (Upload)   │
-                    └──────┬──────┘
-                           │
-        ┌──────────────────┴──────────────────┐
-        │                                       │
-        ▼                                       ▼
+        ┌─────────────┐      ┌─────────────┐
+        │ Image Input │      │  URL Input  │
+        │  (Upload)   │      │  (Article)  │
+        └──────┬──────┘      └──────┬──────┘
+               │                    │
+               │                    ▼
+               │            ┌──────────────┐
+               │            │ BeautifulSoup │
+               │            │  Web Scraper │
+               │            │              │
+               │            │ Extract Text │
+               │            │  + Images    │
+               │            └──────┬───────┘
+               │                   │
+        ┌──────┴───────────────────┴──────┐
+        │                                    │
+        ▼                                    ▼
 ┌──────────────┐                      ┌──────────────┐
 │  ResNet50    │                      │   EasyOCR    │
 │  (PyTorch)   │                      │   (OCR)      │
@@ -66,17 +76,46 @@
        │                            │              │
        │                            │ Text         │
        │                            │ Sentiment    │
+       │                            │ (Hybrid:     │
+       │                            │  RoBERTa +   │
+       │                            │  Keywords)   │
        │                            └──────┬───────┘
        │                                   │
        └───────────┬──────────────────────┘
                    │
                    ▼
           ┌─────────────────┐
+          │  Advanced       │
           │  Fusion Module  │
           │                 │
-          │ Combine Image   │
-          │ + Text          │
-          │ Sentiment       │
+          │ Weighted Combine│
+          │ (70% Text +     │
+          │  30% Image)     │
+          │ Context Enhance │
+          └────────┬────────┘
+                   │
+                   ▼
+          ┌─────────────────┐
+          │  Asset Detection│
+          │  (Priority-based│
+          │   NIFTY/SENSEX) │
+          └────────┬────────┘
+                   │
+                   ▼
+          ┌─────────────────┐
+          │  Market Impact  │
+          │  Analysis       │
+          │                 │
+          │ - Impact Level  │
+          │ - Time Horizon  │
+          │ - Indicators   │
+          └────────┬────────┘
+                   │
+                   ▼
+          ┌─────────────────┐
+          │  Key Insights   │
+          │  Extraction     │
+          │  (Top 5 phrases)│
           └────────┬────────┘
                    │
                    ▼
@@ -98,10 +137,17 @@
 ## Component Interaction Sequence
 
 ```
-User          Frontend        Flask API      ML Services      Database
+User          Frontend        Flask API      Services         Database
  │               │                │               │               │
- │──Upload Image─>│               │               │               │
+ │──URL/Image───>│               │               │               │
  │               │──POST /analyze─>│              │               │
+ │               │  -url          │               │               │
+ │               │                │──fetch URL──>│               │
+ │               │                │  (if URL)    │               │
+ │               │                │              │               │
+ │               │                │<─article─────│               │
+ │               │                │  content     │               │
+ │               │                │              │               │
  │               │                │──extract───>│               │
  │               │                │  features    │               │
  │               │                │              │               │
@@ -113,11 +159,17 @@ User          Frontend        Flask API      ML Services      Database
  │               │                │              │               │
  │               │                │<─text───────│               │
  │               │                │              │               │
+ │               │                │──detect─────>│               │
+ │               │                │  asset       │               │
+ │               │                │              │               │
+ │               │                │<─asset───────│               │
+ │               │                │  symbol     │               │
+ │               │                │              │               │
  │               │                │──sentiment──>│               │
- │               │                │  analyze     │               │
+ │               │                │  (hybrid)    │               │
  │               │                │              │               │
  │               │                │<─sentiment───│               │
- │               │                │  score       │               │
+ │               │                │  + keywords  │               │
  │               │                │              │               │
  │               │                │──fuse───────>│               │
  │               │                │  combine     │               │
@@ -125,16 +177,22 @@ User          Frontend        Flask API      ML Services      Database
  │               │                │<─combined────│               │
  │               │                │  sentiment   │               │
  │               │                │              │               │
+ │               │                │──impact─────>│               │
+ │               │                │  analyze     │               │
+ │               │                │              │               │
+ │               │                │<─impact──────│               │
+ │               │                │  + insights  │               │
+ │               │                │              │               │
  │               │                │──save───────>│               │
  │               │                │              │               │
  │               │                │              │──INSERT──────>│
  │               │                │              │               │
  │               │                │              │<─success─────│
  │               │                │<─analysis────│               │
- │               │                │  result      │               │
+ │               │                │  (detailed)  │               │
  │               │<─JSON Response─│              │               │
  │<─Display───────│                │              │               │
- │  Result        │                │              │               │
+ │  (Advanced UI) │                │              │               │
 ```
 
 ## Data Flow Architecture
@@ -213,6 +271,14 @@ User          Frontend        Flask API      ML Services      Database
 │  │              │  │  (Hugging    │  │              │      │
 │  │  ResNet50    │  │    Face)     │  │  OCR Engine  │      │
 │  │  CNN Model   │  │  RoBERTa     │  │              │      │
+│  └──────────────┘  └──────────────┘  └──────────────┘      │
+│                                                              │
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐      │
+│  │ BeautifulSoup│  │  Keyword     │  │  Advanced   │      │
+│  │  Web Scraper │  │  Sentiment   │  │  Analysis   │      │
+│  │              │  │  Analyzer    │  │  Engine     │      │
+│  │  URL Fetch   │  │  (50+ words)│  │  (Impact +  │      │
+│  │  + Extract   │  │              │  │   Insights) │      │
 │  └──────────────┘  └──────────────┘  └──────────────┘      │
 │                                                              │
 ┌─────────────────────────────────────────────────────────────┐
@@ -323,12 +389,80 @@ Extracted Text
 └─────────────────────────────────────────────────────────────┘
 ```
 
+## Advanced Analysis Pipeline
+
+```
+                    ┌─────────────┐
+                    │  Article    │
+                    │  Text       │
+                    └──────┬──────┘
+                           │
+        ┌──────────────────┴──────────────────┐
+        │                                       │
+        ▼                                       ▼
+┌──────────────┐                      ┌──────────────┐
+│  Hybrid      │                      │  Asset       │
+│  Sentiment   │                      │  Detection   │
+│  Analysis    │                      │              │
+│              │                      │ - Priority   │
+│ - RoBERTa    │                      │   Matching   │
+│   (ML)       │                      │ - NIFTY-50   │
+│ - Keywords   │                      │ - SENSEX     │
+│   (Fallback) │                      │ - Stocks     │
+│ - Context    │                      │ - Crypto     │
+│   Enhance    │                      └──────┬───────┘
+└──────┬───────┘                             │
+       │                                     │
+       └───────────┬─────────────────────────┘
+                   │
+                   ▼
+          ┌─────────────────┐
+          │  Market Impact  │
+          │  Classifier     │
+          │                 │
+          │ - HIGH_POSITIVE │
+          │ - MODERATE_*    │
+          │ - NEUTRAL       │
+          │ - Time Horizon  │
+          └────────┬────────┘
+                   │
+                   ▼
+          ┌─────────────────┐
+          │  Key Insights   │
+          │  Extractor      │
+          │                 │
+          │ - Top 5 phrases │
+          │ - Financial     │
+          │   keywords      │
+          └────────┬────────┘
+                   │
+                   ▼
+          ┌─────────────────┐
+          │  Confidence     │
+          │  Calculator     │
+          │                 │
+          │ Multi-factor    │
+          │ scoring         │
+          └────────┬────────┘
+                   │
+                   ▼
+          ┌─────────────────┐
+          │  Final Report   │
+          │  Generation     │
+          └─────────────────┘
+```
+
 ## Notes
 
 - **ResNet50**: Pre-trained on ImageNet, used for visual feature extraction
-- **RoBERTa**: Fine-tuned on Twitter data for financial sentiment
+- **RoBERTa**: Fine-tuned on Twitter data for financial sentiment (with keyword-based fallback)
 - **EasyOCR**: Supports 80+ languages, GPU-accelerated
-- **Fusion Strategy**: Weighted combination of image and text sentiment scores
+- **BeautifulSoup4**: Web scraping for direct URL analysis (Money Control, financial news)
+- **Hybrid Sentiment**: ML model (RoBERTa) with 50+ weighted keyword fallback for 100% reliability
+- **Fusion Strategy**: Advanced weighted combination (70% text, 30% image) with context enhancement
+- **Asset Detection**: Priority-based system prioritizing Indian market indices (NIFTY-50, SENSEX)
+- **Market Impact**: Multi-level classification with time horizon detection and indicator counting
+- **Key Insights**: Automated extraction of top 5 market-moving phrases
 - **Prediction Model**: Simplified LSTM-inspired architecture (can be extended to full LSTM/Transformer)
 
 

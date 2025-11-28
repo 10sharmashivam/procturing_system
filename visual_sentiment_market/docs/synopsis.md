@@ -24,29 +24,55 @@ Traditional market analysis relies heavily on numerical data and text-based news
 
 ### Text Extraction & NLP
 - **EasyOCR**: Open-source OCR engine for extracting text overlays from images and video thumbnails.
-- **RoBERTa (Hugging Face Transformers)**: Fine-tuned sentiment analysis model (`cardiffnlp/twitter-roberta-base-sentiment-latest`) for classifying text sentiment as Positive, Negative, or Neutral.
+- **BeautifulSoup4**: Web scraping library for extracting article content directly from URLs (Money Control, financial news sites).
+- **Hybrid Sentiment Analysis**: 
+  - **Primary**: RoBERTa (Hugging Face Transformers) - Fine-tuned sentiment model (`cardiffnlp/twitter-roberta-base-sentiment-latest`)
+  - **Fallback**: Advanced keyword-based sentiment analyzer with 50+ weighted financial keywords for robust analysis
+  - **Context Enhancement**: Intelligent context-aware sentiment adjustment for financial news
 
 ### Fusion & Prediction
-- **Multi-Modal Fusion**: Combines image features and extracted text using weighted sentiment scoring to produce unified sentiment signals.
-- **Time-Series Prediction**: LSTM-inspired models that correlate sentiment scores with market price movements over configurable time horizons (12-24 hours).
+- **Advanced Multi-Modal Fusion**: Weighted combination (70% text, 30% image) with improved thresholds for accurate sentiment detection
+- **Market Impact Analysis**: Intelligent impact level classification (HIGH_POSITIVE, MODERATE_POSITIVE, NEUTRAL, etc.) with time horizon detection
+- **Key Insights Extraction**: Automated extraction of 5 most important financial statements and market-moving phrases
+- **Time-Series Prediction**: LSTM-inspired models that correlate sentiment scores with market price movements over configurable time horizons (12-24 hours)
+- **Smart Asset Detection**: Priority-based detection system for Indian market indices (NIFTY-50, SENSEX), global stocks, and cryptocurrencies
 
 ### Technology Stack
-- **Backend**: Python, Flask, SQLAlchemy, SQLite
-- **Frontend**: Next.js, TypeScript, React
+- **Backend**: Python, Flask, SQLAlchemy, SQLite, BeautifulSoup4, Requests
+- **Frontend**: Next.js, TypeScript, React, Recharts
 - **ML Frameworks**: PyTorch, Transformers (Hugging Face), EasyOCR
-- **Data Sources**: Social media APIs (Twitter/Reddit), Market data APIs (Yahoo Finance, Alpha Vantage)
+- **Data Sources**: Direct URL analysis (Money Control, financial news), Social media APIs (Twitter/Reddit), Market data APIs (Yahoo Finance, Alpha Vantage)
 
 ## Key Features
 
-1. **Image Upload & Analysis**: Users can upload images from social media, news articles, or presentations for instant sentiment analysis.
+1. **Dual Input Modes**: 
+   - **URL Analysis**: Direct URL input for financial news articles (Money Control, etc.) - automatically fetches and analyzes content
+   - **Image Upload**: Upload images from social media, news articles, or presentations for instant sentiment analysis
 
-2. **Automated Text Extraction**: OCR automatically extracts and analyzes text overlays from images, ensuring no sentiment information is lost.
+2. **Intelligent Asset Detection**: 
+   - Automatic detection of stock symbols, crypto symbols, and market indices from article text
+   - Priority-based detection for Indian markets (NIFTY-50, SENSEX) and global assets
+   - Context-aware symbol extraction with company name recognition
 
-3. **Sentiment Scoring**: Multi-modal fusion produces confidence-weighted sentiment scores that account for both visual and textual cues.
+3. **Advanced Sentiment Analysis**:
+   - **Hybrid Approach**: ML-based (RoBERTa) with keyword-based fallback for 100% reliability
+   - **50+ Weighted Keywords**: Financial sentiment keywords with confidence scoring
+   - **Context Enhancement**: Question detection, intensifier recognition, and market-specific adjustments
+   - **Detailed Breakdown**: Separate scores for image, text, and combined sentiment with confidence metrics
 
-4. **Price Prediction**: Generates short-term price predictions with confidence intervals based on sentiment analysis and historical patterns.
+4. **Market Impact Analysis**:
+   - Impact level classification (HIGH_POSITIVE, MODERATE_POSITIVE, SLIGHTLY_POSITIVE, NEUTRAL, etc.)
+   - Time horizon detection (IMMEDIATE, SHORT_TERM, LONG_TERM)
+   - Positive/negative indicator counting for comprehensive market assessment
+   - Actionable impact descriptions for traders
 
-5. **Dashboard Visualization**: Real-time dashboard showing asset statistics, recent analyses, sentiment trends, and prediction accuracy.
+5. **Key Insights Extraction**: Automatically extracts and highlights the 5 most important financial statements and market-moving phrases from articles
+
+6. **Enhanced Confidence Scoring**: Multi-factor confidence calculation based on sentiment strength, text length, asset detection, and financial terminology presence
+
+7. **Price Prediction**: Generates short-term price predictions with confidence intervals based on sentiment analysis and historical patterns
+
+8. **Professional Dashboard**: Real-time dashboard with detailed sentiment breakdowns, market impact visualization, key insights display, and comprehensive analysis results
 
 ## Expected Outcomes
 
@@ -64,13 +90,23 @@ Traditional market analysis relies heavily on numerical data and text-based news
 
 ## Innovation Points
 
-1. **Multi-Modal Fusion**: First-of-its-kind integration of visual CNN features with OCR-extracted text for market sentiment analysis.
+1. **URL-Based Analysis**: Direct financial article URL processing eliminates the need for manual screenshots - simply paste Money Control or any financial news URL for instant analysis.
 
-2. **Real-Time Processing**: End-to-end pipeline from image upload to prediction in under 5 seconds.
+2. **Hybrid Sentiment Engine**: Robust sentiment analysis combining ML models with keyword-based fallback ensures 100% uptime and accurate results even when ML services are unavailable.
 
-3. **Open-Source Models**: Leverages state-of-the-art pre-trained models (ResNet50, RoBERTa) without requiring extensive training data.
+3. **Advanced Market Intelligence**: 
+   - Multi-level sentiment breakdown (image, text, combined)
+   - Market impact classification with time horizon detection
+   - Automated key insights extraction
+   - Smart asset detection with priority-based matching
 
-4. **Interdisciplinary Approach**: Combines computer vision, NLP, and financial time-series analysis in a unified system.
+4. **Indian Market Focus**: Specialized detection and analysis for Indian market indices (NIFTY-50, SENSEX) with context-aware recognition of GDP, RBI, and market-specific terminology.
+
+5. **Real-Time Processing**: End-to-end pipeline from URL/article to comprehensive analysis in under 5 seconds.
+
+6. **Open-Source Models**: Leverages state-of-the-art pre-trained models (ResNet50, RoBERTa) without requiring extensive training data.
+
+7. **Interdisciplinary Approach**: Combines web scraping, computer vision, NLP, and financial time-series analysis in a unified system.
 
 ## Future Enhancements
 
